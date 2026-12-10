@@ -398,6 +398,10 @@ registerBlockType( 'wpzoom-blocks/social-icons', {
 			{
 				type: 'block',
 				blocks: [ 'core/legacy-widget' ],
+				// Only offer the transform for this plugin's own widget.
+				isMatch: ( { idBase, instance } ) =>
+					'zoom-social-icons-widget' === idBase &&
+					!! instance?.raw,
 				transform: ( { instance } ) => {
 					return createBlock(
 						'wpzoom-blocks/social-icons',

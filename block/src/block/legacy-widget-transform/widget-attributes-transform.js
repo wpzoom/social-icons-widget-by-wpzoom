@@ -53,7 +53,7 @@ function widgetAttributesTransform( props ) {
 		iconsPaddingVertical: props.icon_padding_size,
 		iconsPaddingHorizontal: props.icon_padding_size,
 		iconsBackgroundStyle: props.icon_canvas_style || 'round',
-		selectedIcons: props.fields.map( ( item ) => {
+		selectedIcons: ( props.fields || [] ).map( ( item ) => {
 			return convertIconProps( item );
 		} ),
 		title: props.title,

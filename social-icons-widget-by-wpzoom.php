@@ -10,7 +10,7 @@
  * License:             GNU General Public License v2.0 or later
  * License URI:         http://www.gnu.org/licenses/gpl-2.0.txt
  * Requires at least:   6.5
- * Tested up to:        7.1
+ * Tested up to:        7.2
  *
  * @package WPZOOM_Social_Icons
  */
