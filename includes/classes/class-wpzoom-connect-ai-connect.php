@@ -110,6 +110,9 @@ class WPZOOM_Connect_AI_Connect {
 			'error_install'     => __( 'You are not allowed to install plugins on this site.', 'social-icons-widget-by-wpzoom' ),
 			'error_activate'    => __( 'You are not allowed to activate plugins on this site.', 'social-icons-widget-by-wpzoom' ),
 			'error_files'       => __( 'WordPress could not write the plugin files here.', 'social-icons-widget-by-wpzoom' ),
+			'works_with'        => __( 'Works with', 'social-icons-widget-by-wpzoom' ),
+			'learn_more'        => __( 'Learn more about AI Connect', 'social-icons-widget-by-wpzoom' ),
+			'unsupported'       => __( 'AI features need WordPress 6.9 or newer.', 'social-icons-widget-by-wpzoom' ),
 		);
 	}
 
@@ -178,40 +181,19 @@ class WPZOOM_Connect_AI_Connect {
 				?>
 				<div class="wpzc-main">
 					<?php settings_errors(); ?>
-					<section class="wpzc-card wpzc-ai">
-						<span class="wpzc-ai__mark"><?php echo self::sparkles( 28 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></span>
-						<h2><?php esc_html_e( 'Manage your social icons with AI', 'social-icons-widget-by-wpzoom' ); ?></h2>
-						<p class="wpzc-ai__lead"><?php esc_html_e( 'Connect Claude, ChatGPT or another AI assistant to this site with the free WPZOOM AI Connect plugin, then ask in plain words. It asks before it changes anything.', 'social-icons-widget-by-wpzoom' ); ?></p>
-
-						<?php if ( 'unsupported' === $state ) : ?>
-							<p class="wpzc-ai__note"><?php esc_html_e( 'AI features need WordPress 6.9 or newer.', 'social-icons-widget-by-wpzoom' ); ?></p>
-						<?php else : ?>
-							<p class="wpzc-ai__label"><?php esc_html_e( 'For example:', 'social-icons-widget-by-wpzoom' ); ?></p>
-							<ul class="wpzc-ai__prompts">
-								<?php foreach ( $prompts as $prompt ) : ?>
-									<li>“<?php echo esc_html( $prompt ); ?>”</li>
-								<?php endforeach; ?>
-							</ul>
-							<p class="wpzc-actions">
-								<?php
-								if ( class_exists( 'WPZOOM_AI_Connect_Installer' ) ) {
-									WPZOOM_AI_Connect_Installer::button(
-										array(
-											'source'       => self::SOURCE,
-											'class'        => 'wpzc-button',
-											'labels'       => self::labels(),
-											'status_class' => 'wpzc-ai__status',
-										)
-									);
-								}
-								?>
-								<a class="wpzc-button is-soft" href="https://www.wpzoom.com/plugins/ai-connect/" target="_blank" rel="noopener"><?php esc_html_e( 'Learn more', 'social-icons-widget-by-wpzoom' ); ?></a>
-							</p>
-							<?php if ( 'active' !== $state ) : ?>
-								<p class="wpzc-ai__note"><?php esc_html_e( 'Free, from wordpress.org. Works with your own Claude or ChatGPT account. You can disconnect or remove it any time.', 'social-icons-widget-by-wpzoom' ); ?></p>
-							<?php endif; ?>
-						<?php endif; ?>
-					</section>
+					<?php
+					if ( class_exists( 'WPZOOM_AI_Connect_Installer' ) ) {
+						WPZOOM_AI_Connect_Installer::card(
+							array(
+								'source'  => self::SOURCE,
+								'title'   => __( 'Manage your social icons with AI', 'social-icons-widget-by-wpzoom' ),
+								'text'    => __( 'Connect Claude, ChatGPT or another AI assistant to this site with the free WPZOOM AI Connect plugin, then ask in plain words. It asks before it changes anything.', 'social-icons-widget-by-wpzoom' ),
+								'prompts' => $prompts,
+								'labels'  => self::labels(),
+							)
+						);
+					}
+					?>
 
 					<?php if ( 'unsupported' !== $state ) : ?>
 						<section class="wpzc-card wpzc-ai">
