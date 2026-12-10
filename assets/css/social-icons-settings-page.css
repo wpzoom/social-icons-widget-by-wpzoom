@@ -1203,6 +1203,17 @@
 	color: #b32d2e;
 }
 
+/* The installer's status line sits in the buttons row: put it on its own line, under the buttons. */
+.wpzc-actions .wpzc-ai__status {
+	flex-basis: 100%;
+	order: 3;
+	margin: 0 !important;
+}
+
+.wpzc-actions .wpzc-ai__status:empty {
+	display: none;
+}
+
 .wpzc-ai__note {
 	margin-top: 16px !important;
 	color: var(--wpzc-muted, #646970);
