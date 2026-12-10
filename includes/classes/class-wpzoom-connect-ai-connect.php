@@ -1,19 +1,17 @@
 <?php
 /**
- * "Manage with AI": WPZOOM AI Connect, offered from inside WPZOOM Social Icons.
+ * "Manage with AI": WPZOOM AI Connect and the plugin's own abilities, from inside WPZOOM Social Icons.
  *
  * WPZOOM AI Connect (a separate, free plugin on wordpress.org) lets Claude, ChatGPT and other AI assistants work on
- * the site. Until it is active, WPZOOM Social Icons offers it in its own screens:
+ * the site. WPZOOM Social Icons registers abilities of its own (class-wpzoom-social-icons-abilities.php) and offers
+ * AI Connect only in its own screens:
  *
  *   - a "Manage with AI" item in the plugin's own menu (under Social Icons) and in the Overview's navigation, opening a
- *     page with one button that installs and activates AI Connect, then takes the user to its screen;
- *   - a card in the Overview's side column;
- *   - one notice on the Dashboard and Plugins screens, through the WPZOOM Notice Center, from a week after this
- *     version first runs until two months after, never while the "What's new" notice is showing. Each admin
- *     dismisses it for themselves.
+ *     page with example prompts, the button that installs, activates or opens AI Connect (the shared
+ *     WPZOOM_AI_Connect_Installer class), and the switch that gives AI assistants write access to this plugin;
+ *   - a card in the Overview's side column, until AI Connect is active.
  *
- * None of it shows on WordPress older than 6.9 (AI Connect needs the Abilities API), to users who can't install or
- * activate plugins, or once AI Connect is active. Nothing is installed until the user clicks the button.
+ * Nothing is installed until the user clicks the button, and the button only shows to users who may take that step.
  *
  * @package WPZOOM_Social_Icons
  */
@@ -22,20 +20,31 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * The "Manage with AI" page, card and navigation item.
+ */
 class WPZOOM_Connect_AI_Connect {
 
-	const PAGE_SLUG   = 'wpzoom-connect-ai';
-	const PLUGIN_SLUG = 'wpzoom-ai-connect';
-	const PLUGIN_FILE = 'wpzoom-ai-connect/wpzoom-ai-connect.php';
-	const AJAX_ACTION = 'wpzoom_connect_install_ai_connect';
-	const NOTICE_ID   = 'wpzoom_connect_ai_connect';
-	/** Option: when this version first ran, which starts the notice's window. */
-	const SINCE       = 'wpzoom_connect_ai_connect_since';
-	/** Source tag AI Connect reports with "Connect this site", to compare channels. */
-	const REF         = 'social-icons';
+	const PAGE_SLUG = 'wpzoom-connect-ai';
+	/** Settings group of the write access switch. */
+	const GROUP = 'wpzoom-social-icons-ai';
+	/** Product slug AI Connect records as the install source. */
+	const SOURCE = 'social-icons';
+	/** Capability of the page: the one the plugin's other screens use. */
+	const CAPABILITY = 'manage_options';
 
+	/**
+	 * The single instance.
+	 *
+	 * @var WPZOOM_Connect_AI_Connect|null
+	 */
 	private static $instance = null;
 
+	/**
+	 * The single instance.
+	 *
+	 * @return WPZOOM_Connect_AI_Connect
+	 */
 	public static function get_instance() {
 		if ( null === self::$instance ) {
 			self::$instance = new self();
@@ -43,114 +52,120 @@ class WPZOOM_Connect_AI_Connect {
 		return self::$instance;
 	}
 
+	/**
+	 * Hooks.
+	 */
 	private function __construct() {
 		add_action( 'admin_menu', array( $this, 'add_menu_item' ), 6 );
-		add_action( 'load-wpzoom-shortcode_page_' . self::PAGE_SLUG, array( $this, 'redirect_when_active' ) );
-		add_action( 'wp_ajax_' . self::AJAX_ACTION, array( $this, 'ajax_install' ) );
-		add_filter( 'wpzoom_notice_center_notices', array( $this, 'register_notice' ) );
+		add_action( 'admin_init', array( $this, 'register_setting' ) );
 	}
 
 	/* ----- state ----- */
 
-	private static function load_plugin_functions() {
-		if ( ! function_exists( 'is_plugin_active' ) ) {
-			require_once ABSPATH . 'wp-admin/includes/plugin.php';
-		}
+	/**
+	 * Where AI Connect stands: 'unsupported', 'missing', 'inactive' or 'active'.
+	 *
+	 * @return string
+	 */
+	private static function state() {
+		return class_exists( 'WPZOOM_AI_Connect_Installer' ) ? WPZOOM_AI_Connect_Installer::state() : ( function_exists( 'wp_register_ability' ) ? 'missing' : 'unsupported' );
 	}
 
-	public static function is_installed() {
-		return file_exists( WP_PLUGIN_DIR . '/' . self::PLUGIN_FILE );
-	}
-
-	public static function is_active() {
-		self::load_plugin_functions();
-		return is_plugin_active( self::PLUGIN_FILE );
-	}
-
-	/** Whether to offer AI Connect to the current user: it can run here, isn't active yet, and they can set it up. */
+	/**
+	 * Whether to promote AI Connect to the current user: it can run here, isn't active yet, and they can set it up.
+	 *
+	 * @return bool
+	 */
 	public static function available() {
-		if ( ! function_exists( 'wp_register_ability' ) || self::is_active() ) {
-			return false;
-		}
-		return self::is_installed() ? current_user_can( 'activate_plugin', self::PLUGIN_FILE ) : current_user_can( 'install_plugins' );
+		return class_exists( 'WPZOOM_AI_Connect_Installer' )
+			&& in_array( WPZOOM_AI_Connect_Installer::state(), array( 'missing', 'inactive' ), true )
+			&& WPZOOM_AI_Connect_Installer::can_act();
 	}
 
-	/** The "Manage with AI" page. */
+	/**
+	 * The "Manage with AI" page.
+	 *
+	 * @return string
+	 */
 	public static function url() {
 		return admin_url( 'edit.php?post_type=wpzoom-shortcode&page=' . self::PAGE_SLUG );
 	}
 
-	/** AI Connect's own screen, tagged with where the user came from. */
-	public static function ai_connect_url() {
-		return add_query_arg( array( 'page' => 'wpzoom-ai-connect', 'ref' => self::REF ), admin_url( 'admin.php' ) );
+	/**
+	 * Labels for the shared installer button, in this plugin's text domain.
+	 *
+	 * @return array
+	 */
+	public static function labels() {
+		return array(
+			'install'           => __( 'Install AI Connect', 'social-icons-widget-by-wpzoom' ),
+			'activate'          => __( 'Activate AI Connect', 'social-icons-widget-by-wpzoom' ),
+			'open'              => __( 'Connect your AI', 'social-icons-widget-by-wpzoom' ),
+			'installing'        => __( 'Installing AI Connect…', 'social-icons-widget-by-wpzoom' ),
+			'activating'        => __( 'Activating…', 'social-icons-widget-by-wpzoom' ),
+			'done'              => __( 'Done. Opening AI Connect…', 'social-icons-widget-by-wpzoom' ),
+			'failed'            => __( 'That did not work:', 'social-icons-widget-by-wpzoom' ),
+			'fallback'          => __( 'Install it from WordPress instead', 'social-icons-widget-by-wpzoom' ),
+			'error_unsupported' => __( 'WPZOOM AI Connect needs WordPress 6.9 or newer.', 'social-icons-widget-by-wpzoom' ),
+			'error_install'     => __( 'You are not allowed to install plugins on this site.', 'social-icons-widget-by-wpzoom' ),
+			'error_activate'    => __( 'You are not allowed to activate plugins on this site.', 'social-icons-widget-by-wpzoom' ),
+			'error_files'       => __( 'WordPress could not write the plugin files here.', 'social-icons-widget-by-wpzoom' ),
+		);
 	}
 
-	/** WordPress's own install screen for AI Connect: the fallback when the one-click install can't run. */
-	private static function core_install_url() {
-		return wp_nonce_url( self_admin_url( 'update.php?action=install-plugin&plugin=' . self::PLUGIN_SLUG ), 'install-plugin_' . self::PLUGIN_SLUG );
-	}
+	/* ----- menu, setting and page ----- */
 
-	private static function button_label() {
-		return self::is_installed() ? __( 'Activate AI Connect', 'social-icons-widget-by-wpzoom' ) : __( 'Install AI Connect', 'social-icons-widget-by-wpzoom' );
-	}
-
-	/* ----- menu and page ----- */
-
+	/**
+	 * The submenu item under Social Icons.
+	 */
 	public function add_menu_item() {
-		if ( ! self::available() ) {
-			return;
-		}
 		add_submenu_page(
 			'edit.php?post_type=wpzoom-shortcode',
 			__( 'Manage with AI', 'social-icons-widget-by-wpzoom' ),
 			__( 'Manage with AI', 'social-icons-widget-by-wpzoom' ),
-			'activate_plugins',
+			self::CAPABILITY,
 			self::PAGE_SLUG,
 			array( $this, 'render_page' )
 		);
 	}
 
-	/** Once AI Connect is active the page has nothing to offer: go to AI Connect itself. */
-	public function redirect_when_active() {
-		if ( self::is_active() ) {
-			wp_safe_redirect( self::ai_connect_url() );
-			exit;
-		}
-	}
-
-	/** The button's script: install over AJAX, then go to AI Connect; on failure, offer WordPress's own install screen. */
-	private static function print_script() {
-		$config = array(
-			'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
-			'action'      => self::AJAX_ACTION,
-			'nonce'       => wp_create_nonce( self::AJAX_ACTION ),
-			'working'     => self::is_installed() ? __( 'Activating…', 'social-icons-widget-by-wpzoom' ) : __( 'Installing and activating…', 'social-icons-widget-by-wpzoom' ),
-			'done'        => __( 'Done. Opening AI Connect…', 'social-icons-widget-by-wpzoom' ),
-			'failed'      => __( 'That did not work:', 'social-icons-widget-by-wpzoom' ),
-			'fallback'    => __( 'Install it from WordPress instead', 'social-icons-widget-by-wpzoom' ),
-			'fallbackUrl' => self::core_install_url(),
+	/**
+	 * The write access switch, saved through options.php.
+	 */
+	public function register_setting() {
+		register_setting(
+			self::GROUP,
+			WPZOOM_Social_Icons_Abilities::WRITE_OPTION,
+			array(
+				'type'              => 'boolean',
+				'default'           => false,
+				'sanitize_callback' => array( __CLASS__, 'sanitize_switch' ),
+			)
 		);
-		$js = 'window.wpzoomConnectAI=' . wp_json_encode( $config ) . ';'
-			. '(function(){var b=document.querySelector(".js-wpzc-ai-install"),s=document.querySelector(".js-wpzc-ai-status");if(!b||!s){return;}'
-			. 'b.addEventListener("click",function(e){e.preventDefault();if(b.getAttribute("aria-disabled")==="true"){return;}var c=window.wpzoomConnectAI,label=b.textContent;'
-			. 'b.setAttribute("aria-disabled","true");b.classList.add("is-busy");s.className="wpzc-ai__status js-wpzc-ai-status";s.textContent=c.working;'
-			. 'var d=new FormData();d.append("action",c.action);d.append("_ajax_nonce",c.nonce);'
-			. 'fetch(c.ajaxUrl,{method:"POST",credentials:"same-origin",body:d}).then(function(r){return r.json();}).then(function(r){'
-			. 'if(r&&r.success&&r.data&&r.data.redirect){s.textContent=c.done;window.location.href=r.data.redirect;return;}throw new Error(r&&r.data&&r.data.message?r.data.message:"");'
-			. '}).catch(function(err){b.removeAttribute("aria-disabled");b.classList.remove("is-busy");b.textContent=label;s.className="wpzc-ai__status is-error js-wpzc-ai-status";'
-			. 's.textContent=c.failed+" "+(err&&err.message?err.message:"")+" ";var a=document.createElement("a");a.href=c.fallbackUrl;a.textContent=c.fallback;s.appendChild(a);});});})();';
-		wp_print_inline_script_tag( $js );
 	}
 
+	/**
+	 * 1 when the switch is on, 0 otherwise.
+	 *
+	 * @param mixed $value Posted value.
+	 * @return int
+	 */
+	public static function sanitize_switch( $value ) {
+		return empty( $value ) ? 0 : 1;
+	}
+
+	/**
+	 * The page.
+	 */
 	public function render_page() {
-		if ( ! self::available() ) {
+		if ( ! current_user_can( self::CAPABILITY ) ) {
 			return;
 		}
+		$state   = self::state();
 		$prompts = array(
-			__( 'Change my site’s colors to match my logo', 'social-icons-widget-by-wpzoom' ),
-			__( 'Add an About page with a team section and a contact form', 'social-icons-widget-by-wpzoom' ),
-			__( 'Write a blog post about our spring opening hours', 'social-icons-widget-by-wpzoom' ),
-			__( 'Run a checkup of my site and fix what you can', 'social-icons-widget-by-wpzoom' ),
+			__( 'Add a WhatsApp chat button to my site for +1 555 010 0200, with the message ‘Hi, I have a question’','social-icons-widget-by-wpzoom' ),
+			__( 'Show the share buttons above and below my posts and pages', 'social-icons-widget-by-wpzoom' ),
+			__( 'Which of my social icons still link to Twitter, and on which pages?', 'social-icons-widget-by-wpzoom' ),
 		);
 		?>
 		<div class="wrap wpzc">
@@ -162,31 +177,71 @@ class WPZOOM_Connect_AI_Connect {
 				}
 				?>
 				<div class="wpzc-main">
+					<?php settings_errors(); ?>
 					<section class="wpzc-card wpzc-ai">
 						<span class="wpzc-ai__mark"><?php echo self::sparkles( 28 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></span>
-						<h2><?php esc_html_e( 'Manage your site with AI', 'social-icons-widget-by-wpzoom' ); ?></h2>
-						<p class="wpzc-ai__lead"><?php esc_html_e( 'Connect Claude, ChatGPT or another AI assistant to this site with our free WPZOOM AI Connect plugin. Then just tell it what you need, in plain words. It asks before it changes anything.', 'social-icons-widget-by-wpzoom' ); ?></p>
-						<p class="wpzc-ai__label"><?php esc_html_e( 'For example:', 'social-icons-widget-by-wpzoom' ); ?></p>
-						<ul class="wpzc-ai__prompts">
-							<?php foreach ( $prompts as $prompt ) : ?>
-								<li>“<?php echo esc_html( $prompt ); ?>”</li>
-							<?php endforeach; ?>
-						</ul>
-						<p class="wpzc-actions">
-							<a class="wpzc-button js-wpzc-ai-install" href="<?php echo esc_url( self::is_installed() ? wp_nonce_url( self_admin_url( 'plugins.php?action=activate&plugin=' . rawurlencode( self::PLUGIN_FILE ) ), 'activate-plugin_' . self::PLUGIN_FILE ) : self::core_install_url() ); ?>"><?php echo esc_html( self::button_label() ); ?></a>
-							<a class="wpzc-button is-soft" href="https://www.wpzoom.com/ai-connect/" target="_blank" rel="noopener"><?php esc_html_e( 'Learn more', 'social-icons-widget-by-wpzoom' ); ?></a>
-						</p>
-						<p class="wpzc-ai__status js-wpzc-ai-status" role="status" aria-live="polite"></p>
-						<p class="wpzc-ai__note"><?php esc_html_e( 'Free, from wordpress.org. Works with your own Claude or ChatGPT account. You can disconnect or remove it any time.', 'social-icons-widget-by-wpzoom' ); ?></p>
+						<h2><?php esc_html_e( 'Manage your social icons with AI', 'social-icons-widget-by-wpzoom' ); ?></h2>
+						<p class="wpzc-ai__lead"><?php esc_html_e( 'Connect Claude, ChatGPT or another AI assistant to this site with the free WPZOOM AI Connect plugin, then ask in plain words. It asks before it changes anything.', 'social-icons-widget-by-wpzoom' ); ?></p>
+
+						<?php if ( 'unsupported' === $state ) : ?>
+							<p class="wpzc-ai__note"><?php esc_html_e( 'AI features need WordPress 6.9 or newer.', 'social-icons-widget-by-wpzoom' ); ?></p>
+						<?php else : ?>
+							<p class="wpzc-ai__label"><?php esc_html_e( 'For example:', 'social-icons-widget-by-wpzoom' ); ?></p>
+							<ul class="wpzc-ai__prompts">
+								<?php foreach ( $prompts as $prompt ) : ?>
+									<li>“<?php echo esc_html( $prompt ); ?>”</li>
+								<?php endforeach; ?>
+							</ul>
+							<p class="wpzc-actions">
+								<?php
+								if ( class_exists( 'WPZOOM_AI_Connect_Installer' ) ) {
+									WPZOOM_AI_Connect_Installer::button(
+										array(
+											'source'       => self::SOURCE,
+											'class'        => 'wpzc-button',
+											'labels'       => self::labels(),
+											'status_class' => 'wpzc-ai__status',
+										)
+									);
+								}
+								?>
+								<a class="wpzc-button is-soft" href="https://www.wpzoom.com/plugins/ai-connect/" target="_blank" rel="noopener"><?php esc_html_e( 'Learn more', 'social-icons-widget-by-wpzoom' ); ?></a>
+							</p>
+							<?php if ( 'active' !== $state ) : ?>
+								<p class="wpzc-ai__note"><?php esc_html_e( 'Free, from wordpress.org. Works with your own Claude or ChatGPT account. You can disconnect or remove it any time.', 'social-icons-widget-by-wpzoom' ); ?></p>
+							<?php endif; ?>
+						<?php endif; ?>
 					</section>
+
+					<?php if ( 'unsupported' !== $state ) : ?>
+						<section class="wpzc-card wpzc-ai">
+							<h2><?php esc_html_e( 'Write access', 'social-icons-widget-by-wpzoom' ); ?></h2>
+							<form method="post" action="options.php">
+								<?php settings_fields( self::GROUP ); ?>
+								<input type="hidden" name="<?php echo esc_attr( WPZOOM_Social_Icons_Abilities::WRITE_OPTION ); ?>" value="0" />
+								<p>
+									<label class="wpzoom-settings-switch">
+										<input type="checkbox" name="<?php echo esc_attr( WPZOOM_Social_Icons_Abilities::WRITE_OPTION ); ?>" value="1" <?php checked( WPZOOM_Social_Icons_Abilities::write_enabled() ); ?> />
+										<span class="wpzoom-settings-switch__track" aria-hidden="true"></span>
+										<?php esc_html_e( 'Let AI assistants change the Click to Chat button and where the share buttons show', 'social-icons-widget-by-wpzoom' ); ?>
+									</label>
+								</p>
+								<p class="wpzc-ai__note"><?php esc_html_e( 'When this is off, AI assistants can only read your social icons and settings. Only administrators can use these abilities.', 'social-icons-widget-by-wpzoom' ); ?></p>
+								<p class="wpzc-actions">
+									<button type="submit" class="wpzc-button"><?php esc_html_e( 'Save Changes', 'social-icons-widget-by-wpzoom' ); ?></button>
+								</p>
+							</form>
+						</section>
+					<?php endif; ?>
 				</div>
 			</div>
 		</div>
 		<?php
-		self::print_script();
 	}
 
-	/** The card in the Overview's side column. Prints nothing when there is nothing to offer. */
+	/**
+	 * The card in the Overview's side column, until AI Connect is active. Prints nothing when there is nothing to offer.
+	 */
 	public static function render_card() {
 		if ( ! self::available() ) {
 			return;
@@ -194,128 +249,34 @@ class WPZOOM_Connect_AI_Connect {
 		?>
 		<section class="wpzc-card wpzc-promo wpzc-ai-card">
 			<span class="wpzc-ai__mark"><?php echo self::sparkles( 24 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></span>
-			<h2><?php esc_html_e( 'Manage your site with AI', 'social-icons-widget-by-wpzoom' ); ?></h2>
-			<p><?php esc_html_e( 'Ask Claude or ChatGPT to change colors and layouts, add pages or write posts, right on this site. Free with WPZOOM AI Connect.', 'social-icons-widget-by-wpzoom' ); ?></p>
+			<h2><?php esc_html_e( 'Manage your social icons with AI', 'social-icons-widget-by-wpzoom' ); ?></h2>
+			<p><?php esc_html_e( 'Ask Claude or ChatGPT to set up your WhatsApp button, place your share buttons or check your social links, right on this site. Free with WPZOOM AI Connect.', 'social-icons-widget-by-wpzoom' ); ?></p>
 			<a class="wpzc-button is-block" href="<?php echo esc_url( self::url() ); ?>"><?php esc_html_e( 'Set up in one click', 'social-icons-widget-by-wpzoom' ); ?></a>
 		</section>
 		<?php
 	}
 
-	/** The Overview navigation's item (its array shape), or null when not offered. */
+	/**
+	 * The Overview navigation's item (its array shape), or null for users who can't open the page.
+	 *
+	 * @param string $current The current screen's key.
+	 * @return array|null
+	 */
 	public static function nav_item( $current ) {
-		if ( ! self::available() ) {
+		if ( ! current_user_can( self::CAPABILITY ) ) {
 			return null;
 		}
 		return array( 'sparkles', __( 'Manage with AI', 'social-icons-widget-by-wpzoom' ), self::url(), 'ai-connect' === $current, '', '', false );
 	}
 
-	/** Sparkles, from the Overview's icon set (same line style as the plugin's other icons). */
+	/**
+	 * Sparkles, from the Overview's icon set (same line style as the plugin's other icons).
+	 *
+	 * @param int $size Size in pixels.
+	 * @return string
+	 */
 	public static function sparkles( $size = 20 ) {
 		return class_exists( 'WPZOOM_Connect_Overview' ) ? WPZOOM_Connect_Overview::icon( 'sparkles', $size ) : '';
-	}
-
-	/* ----- one-click install ----- */
-
-	/** admin-ajax: install AI Connect from wordpress.org if needed, activate it, and say where to go next. */
-	public function ajax_install() {
-		check_ajax_referer( self::AJAX_ACTION );
-		if ( ! function_exists( 'wp_register_ability' ) ) {
-			wp_send_json_error( array( 'message' => __( 'WPZOOM AI Connect needs WordPress 6.9 or newer.', 'social-icons-widget-by-wpzoom' ) ) );
-		}
-		self::load_plugin_functions();
-
-		if ( ! self::is_installed() ) {
-			if ( ! current_user_can( 'install_plugins' ) ) {
-				wp_send_json_error( array( 'message' => __( 'You are not allowed to install plugins on this site.', 'social-icons-widget-by-wpzoom' ) ) );
-			}
-			require_once ABSPATH . 'wp-admin/includes/plugin-install.php';
-			require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
-
-			$api = plugins_api( 'plugin_information', array( 'slug' => self::PLUGIN_SLUG, 'fields' => array( 'sections' => false ) ) );
-			if ( is_wp_error( $api ) ) {
-				wp_send_json_error( array( 'message' => $api->get_error_message() ) );
-			}
-			$skin     = new WP_Ajax_Upgrader_Skin();
-			$upgrader = new Plugin_Upgrader( $skin );
-			$result   = $upgrader->install( $api->download_link );
-			if ( is_wp_error( $result ) ) {
-				wp_send_json_error( array( 'message' => $result->get_error_message() ) );
-			}
-			if ( is_wp_error( $skin->result ) ) {
-				wp_send_json_error( array( 'message' => $skin->result->get_error_message() ) );
-			}
-			if ( $skin->get_errors()->has_errors() ) {
-				wp_send_json_error( array( 'message' => $skin->get_error_messages() ) );
-			}
-			if ( ! $result ) {
-				// Typically: WordPress needs FTP details to write files, which only its own screen can ask for.
-				wp_send_json_error( array( 'message' => __( 'WordPress could not write the plugin files here.', 'social-icons-widget-by-wpzoom' ) ) );
-			}
-			wp_clean_plugins_cache();
-		}
-
-		if ( ! current_user_can( 'activate_plugin', self::PLUGIN_FILE ) ) {
-			wp_send_json_error( array( 'message' => __( 'You are not allowed to activate plugins on this site.', 'social-icons-widget-by-wpzoom' ) ) );
-		}
-		if ( ! is_plugin_active( self::PLUGIN_FILE ) ) {
-			$activated = activate_plugin( self::PLUGIN_FILE );
-			if ( is_wp_error( $activated ) ) {
-				wp_send_json_error( array( 'message' => $activated->get_error_message() ) );
-			}
-		}
-		// AI Connect opens its welcome screen on the next page after activation; we go there ourselves, with the source tag.
-		delete_transient( 'wpzoom_ai_connect_activated' );
-		wp_send_json_success( array( 'redirect' => self::ai_connect_url() ) );
-	}
-
-	/* ----- notice ----- */
-
-	/**
-	 * The Dashboard / Plugins notice, through the WPZOOM Notice Center: from a week after this version first ran until
-	 * two months after, and never while the "What's new" notice is up.
-	 */
-	public function register_notice( $notices ) {
-		if ( ! is_array( $notices ) ) {
-			$notices = array();
-		}
-		$since = (int) get_option( self::SINCE, 0 );
-		if ( ! $since ) {
-			add_option( self::SINCE, time(), '', false );
-			return $notices;
-		}
-		$age = time() - $since;
-		if ( $age < 7 * DAY_IN_SECONDS || $age > 60 * DAY_IN_SECONDS || ! self::available() ) {
-			return $notices;
-		}
-		if ( class_exists( 'WPZOOM_Connect_Whats_New' ) && WPZOOM_Connect_Whats_New::running() ) {
-			return $notices;
-		}
-		$notices[] = array(
-			'id'               => self::NOTICE_ID,
-			'heading'          => __( 'Manage your site with AI', 'social-icons-widget-by-wpzoom' ),
-			'content'          => '<p>' . esc_html__( 'Ask Claude or ChatGPT to change colors and layouts, add pages or write posts, right on this site. Set it up in one click with our free WPZOOM AI Connect plugin.', 'social-icons-widget-by-wpzoom' ) . '</p>',
-			'icon'             => array(
-				'type'             => 'svg',
-				'svg'              => self::sparkles( 22 ),
-				'color'            => '#ffffff',
-				'background_color' => '#3496fe',
-			),
-			'primary_button'   => array(
-				'label'   => __( 'Set up in one click', 'social-icons-widget-by-wpzoom' ),
-				'url'     => self::url(),
-				'new_tab' => false,
-			),
-			'secondary_button' => array(
-				'label'   => __( 'Learn more', 'social-icons-widget-by-wpzoom' ),
-				'url'     => 'https://www.wpzoom.com/ai-connect/',
-				'new_tab' => true,
-			),
-			'capability'       => 'activate_plugins',
-			'screens'          => array( 'dashboard', 'plugins' ),
-			'source'           => 'WPZOOM Social Icons',
-			'priority'         => 20,
-		);
-		return $notices;
 	}
 }
 

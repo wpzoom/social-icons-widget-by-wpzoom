@@ -57,7 +57,15 @@ if ( ! class_exists( 'WPZOOM_Connect_Overview' ) ) {
 	require_once plugin_dir_path( __FILE__ ) . 'includes/classes/class-wpzoom-connect-whats-new.php';
 }
 
-// "Manage with AI": offers the free WPZOOM AI Connect plugin until it is active.
+// Installs, activates and links to the free WPZOOM AI Connect plugin (shared by WPZOOM products).
+require_once plugin_dir_path( __FILE__ ) . 'includes/classes/class-wpzoom-ai-connect-installer.php';
+
+// Abilities for AI assistants (WordPress 6.9+ Abilities API).
+if ( ! class_exists( 'WPZOOM_Social_Icons_Abilities' ) ) {
+	require_once plugin_dir_path( __FILE__ ) . 'includes/classes/class-wpzoom-social-icons-abilities.php';
+}
+
+// "Manage with AI": example prompts, WPZOOM AI Connect and the write access switch.
 if ( is_admin() && ! class_exists( 'WPZOOM_Connect_AI_Connect' ) ) {
 	require_once plugin_dir_path( __FILE__ ) . 'includes/classes/class-wpzoom-connect-ai-connect.php';
 }

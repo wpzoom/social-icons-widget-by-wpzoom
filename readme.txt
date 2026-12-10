@@ -112,6 +112,10 @@ You can view the plugin live in all our themes at [WPZOOM](https://www.wpzoom.co
 * Customizable launcher position, color, open/close icons and button size
 * Show or hide the button on mobile devices
 
+= Works with AI =
+
+Connect Claude, ChatGPT or another AI assistant to your site with the free [WPZOOM AI Connect](https://wordpress.org/plugins/wpzoom-ai-connect/) plugin, then ask it to add a WhatsApp chat button or find social icons that still link to Twitter. WPZOOM Social Icons registers its own abilities, so any MCP connector that supports the WordPress Abilities API can use them.
+
 = PRO Features =
 
 Upgrade to [WPZOOM Social Icons Pro](https://www.wpzoom.com/plugins/social-share/) to unlock powerful features:
@@ -290,6 +294,9 @@ Floating Buttons is a PRO feature that displays your social sharing icons as a f
 12. Icon library: browse and search 2,400+ icons
 
 == Changelog ==
+
+= Unreleased =
+* NEW: Manage with AI page with social icons prompts, AI abilities and one-click setup of WPZOOM AI Connect
 
 = 5.0.4 =
 * Minor bug fix
