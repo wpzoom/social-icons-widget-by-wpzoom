@@ -5,7 +5,7 @@ Tags: social icons, social media icons, share buttons, click to chat, whatsapp
 Requires at least: 6.5
 Requires PHP: 7.4
 Tested up to: 7.2
-Stable tag: 5.0.5
+Stable tag: 5.0.6
 License: GNU General Public License v2.0 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -294,6 +294,10 @@ Floating Buttons is a PRO feature that displays your social sharing icons as a f
 12. Icon library: browse and search 2,400+ icons
 
 == Changelog ==
+
+= 5.0.6 =
+* Security fix for saved icon sets
+* Fixed: icon sets with a backslash in the title or a label were not saved correctly
 
 = 5.0.5 =
 * NEW: Manage with AI page with social icons prompts, AI abilities and one-click setup of WPZOOM AI Connect

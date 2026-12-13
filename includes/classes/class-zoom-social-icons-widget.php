@@ -631,7 +631,8 @@ class Zoom_Social_Icons_Widget extends WP_Widget {
 	public function update( $new_instance, $old_instance ) {
 		$defaults = $this->get_defaults();
 		$instance = $this->normalize_data_array( $new_instance );
-		$instance = wp_parse_args( (array) $instance, $defaults );
+		// Keep only the settings the widget has.
+		$instance = array_intersect_key( wp_parse_args( (array) $instance, $defaults ), $defaults );
 
 		$instance['title']                     = sanitize_text_field( $new_instance['title'] );
 		$instance['description']               = balanceTags( wp_kses( $new_instance['description'], wp_kses_allowed_html() ), true );
@@ -643,22 +644,14 @@ class Zoom_Social_Icons_Widget extends WP_Widget {
 		$instance['rel_me']                    = ( ! empty( $new_instance['rel_me'] ) && 'true' === $new_instance['rel_me'] ) ? 'true' : 'false';
 		$instance['icon_padding_size']         = (int) $new_instance['icon_padding_size'];
 		$instance['icon_font_size']            = (int) $new_instance['icon_font_size'];
-		$instance['global_color_picker']       = $new_instance['global_color_picker'];
-		$instance['global_color_picker_hover'] = $new_instance['global_color_picker_hover'];
+		$instance['global_color_picker']       = $this->sanitize_color( $new_instance['global_color_picker'] );
+		$instance['global_color_picker_hover'] = $this->sanitize_color( $new_instance['global_color_picker_hover'] );
 
-		if ( in_array( $new_instance['icon_style'], array( 'with-canvas', 'without-canvas' ) ) ) {
-			$instance['icon_style'] = $new_instance['icon_style'];
-		}
+		$instance['icon_style']        = in_array( $new_instance['icon_style'], array( 'with-canvas', 'without-canvas' ), true ) ? $new_instance['icon_style'] : $defaults['icon_style'];
+		$instance['icon_alignment']    = in_array( $new_instance['icon_alignment'], array( 'left', 'center', 'right', 'none' ), true ) ? $new_instance['icon_alignment'] : $defaults['icon_alignment'];
+		$instance['icon_canvas_style'] = in_array( $new_instance['icon_canvas_style'], array( 'round', 'rounded', 'square' ), true ) ? $new_instance['icon_canvas_style'] : $defaults['icon_canvas_style'];
 
-		if ( in_array( $new_instance['icon_alignment'], array( 'left', 'center', 'right', 'none' ) ) ) {
-			$instance['icon_alignment'] = $new_instance['icon_alignment'];
-		}
-
-		if ( in_array( $new_instance['icon_canvas_style'], array( 'round', 'rounded', 'square' ) ) ) {
-			$instance['icon_canvas_style'] = $new_instance['icon_canvas_style'];
-		}
-
-		$field_count = empty( $new_instance['url_fields'] ) ? 0 : count( $new_instance['url_fields'] );
+		$field_count = empty( $new_instance['url_fields'] ) || ! is_array( $new_instance['url_fields'] ) ? 0 : count( $new_instance['url_fields'] );
 
 		$instance['fields'] = array();
 
@@ -670,11 +663,11 @@ class Zoom_Social_Icons_Widget extends WP_Widget {
 				$instance['fields'][] = array(
 					'url'                => $url,
 					'label'              => $label,
-					'icon'               => $new_instance['icon_fields'][ $i ],
-					'icon_kit'           => $new_instance['icon_kit_fields'][ $i ],
-					'color_picker'       => $new_instance['color_picker_fields'][ $i ],
-					'color_picker_hover' => $new_instance['color_picker_hover_fields'][ $i ],
-					'aria_label'         => ! empty( $new_instance['aria_label_fields'][ $i ] ) ? $new_instance['aria_label_fields'][ $i ] : '',
+					'icon'               => sanitize_text_field( $new_instance['icon_fields'][ $i ] ),
+					'icon_kit'           => sanitize_text_field( $new_instance['icon_kit_fields'][ $i ] ),
+					'color_picker'       => $this->sanitize_color( $new_instance['color_picker_fields'][ $i ] ),
+					'color_picker_hover' => $this->sanitize_color( $new_instance['color_picker_hover_fields'][ $i ] ),
+					'aria_label'         => ! empty( $new_instance['aria_label_fields'][ $i ] ) ? sanitize_text_field( $new_instance['aria_label_fields'][ $i ] ) : '',
 				);
 			}
 
@@ -687,6 +680,20 @@ class Zoom_Social_Icons_Widget extends WP_Widget {
 		}
 
 		return $instance;
+	}
+
+	/**
+	 * Keep a color only if it is one: hex, rgb(), rgba() or a color name.
+	 *
+	 * Older widgets can hold rgb() colors, which sanitize_hex_color() would drop.
+	 *
+	 * @param mixed $color The color.
+	 * @return string The color, or an empty string.
+	 */
+	private function sanitize_color( $color ) {
+		$color = is_string( $color ) ? trim( $color ) : '';
+
+		return preg_match( '/^(#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|rgba?\([0-9.,%\s]+\)|[a-z]+)$/iD', $color ) ? $color : '';
 	}
 
 	/**

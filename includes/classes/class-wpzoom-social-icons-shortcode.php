@@ -27,6 +27,20 @@ class WPZOOM_Social_Icons_Free_Shortcode {
 	public static $post_type_name = 'Social Icons';
 
 	/**
+	 * Post meta key of a saved icon set.
+	 *
+	 * @var string
+	 */
+	const META_KEY = '_shortcode_item_wpzoom-icons';
+
+	/**
+	 * Name of the nonce field in the edit form. Its action is the same name plus the post ID.
+	 *
+	 * @var string
+	 */
+	const NONCE = 'wpzoom_social_icons_set_nonce';
+
+	/**
 	 * Constructor
 	 */
 	public function __construct() {
@@ -91,6 +105,7 @@ class WPZOOM_Social_Icons_Free_Shortcode {
 			$widget_instance = $this->get_data( $post_id );
 			$widget_instance['widget']->_set( $post_id );
 
+			wp_nonce_field( self::NONCE . '_' . $post_id, self::NONCE, false );
 			?>
 			<p>
 				<label><strong><?php esc_html_e( 'Shortcode:', 'social-icons-widget-by-wpzoom' ); ?></strong></label>
@@ -112,6 +127,61 @@ class WPZOOM_Social_Icons_Free_Shortcode {
 	}
 
 	/**
+	 * Read a saved icon set without ever creating objects from it.
+	 *
+	 * @param mixed $raw The stored post meta.
+	 * @return array The set, or an empty array when the data is not usable.
+	 */
+	private static function parse_saved_data( $raw ) {
+		if ( is_string( $raw ) ) {
+			$raw = @unserialize( $raw, array( 'allowed_classes' => false ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize, WordPress.PHP.NoSilencedErrors.Discouraged -- no classes allowed; damaged data gives an empty set.
+		}
+
+		if ( ! is_array( $raw ) ) {
+			return array();
+		}
+
+		$data = self::remove_objects( $raw );
+
+		if ( empty( $data['fields'] ) || ! is_array( $data['fields'] ) ) {
+			return array();
+		}
+
+		$data['fields'] = array_map(
+			function ( $field ) {
+				return wp_parse_args(
+					$field,
+					array(
+						'url'   => '',
+						'label' => '',
+						'icon'  => '',
+					)
+				);
+			},
+			array_values( array_filter( $data['fields'], 'is_array' ) )
+		);
+
+		return $data['fields'] ? $data : array();
+	}
+
+	/**
+	 * Remove every object from an array, at any depth. A saved set holds only text, numbers and arrays.
+	 *
+	 * @param array $data The data.
+	 * @return array
+	 */
+	private static function remove_objects( $data ) {
+		foreach ( $data as $key => $value ) {
+			if ( is_object( $value ) ) {
+				unset( $data[ $key ] );
+			} elseif ( is_array( $value ) ) {
+				$data[ $key ] = self::remove_objects( $value );
+			}
+		}
+		return $data;
+	}
+
+	/**
 	 * Get shortcode data
 	 *
 	 * @since 1.1.0
@@ -123,17 +193,13 @@ class WPZOOM_Social_Icons_Free_Shortcode {
 		$widget   = ZOOM_Social_Icons_Widget::get_instance();
 		$instance = $widget->get_defaults();
 
-		$serialised_data = get_post_meta( $post_id, '_shortcode_item_wpzoom-icons' );
+		$saved_data = self::parse_saved_data( get_post_meta( $post_id, self::META_KEY, true ) );
 
-		if ( ! empty( $serialised_data ) ) {
-			$unserialised_data = unserialize( $serialised_data[0] ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
-
-			if ( ! empty( $unserialised_data['fields'] ) ) {
-				return array(
-					'widget'   => $widget,
-					'instance' => $unserialised_data,
-				);
-			}
+		if ( ! empty( $saved_data ) ) {
+			return array(
+				'widget'   => $widget,
+				'instance' => $saved_data,
+			);
 		}
 
 		return array(
@@ -151,10 +217,25 @@ class WPZOOM_Social_Icons_Free_Shortcode {
 	 * @return void
 	 */
 	public function save_data( $post_id ) {
-		$widget = ZOOM_Social_Icons_Widget::get_instance();
-		$data   = isset( $_POST['widget-zoom-social-icons-widget'] ) ? wp_unslash( $_POST['widget-zoom-social-icons-widget'] ) : array(); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$nonce = isset( $_POST[ self::NONCE ] ) && is_string( $_POST[ self::NONCE ] ) ? sanitize_key( wp_unslash( $_POST[ self::NONCE ] ) ) : '';
 
-		if ( isset( $data[ $post_id ] ) ) {
+		// Only the set's own edit form may save it.
+		if ( ! wp_verify_nonce( $nonce, self::NONCE . '_' . $post_id ) ) {
+			return;
+		}
+
+		if ( ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) || wp_is_post_revision( $post_id ) ) {
+			return;
+		}
+
+		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+			return;
+		}
+
+		$widget = ZOOM_Social_Icons_Widget::get_instance();
+		$data   = isset( $_POST['widget-zoom-social-icons-widget'] ) ? wp_unslash( $_POST['widget-zoom-social-icons-widget'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized in the widget's update().
+
+		if ( is_array( $data ) && isset( $data[ $post_id ] ) && is_array( $data[ $post_id ] ) ) {
 			$defaults     = $widget->get_defaults();
 			$new_instance = wp_parse_args( $data[ $post_id ], $defaults );
 
@@ -164,7 +245,11 @@ class WPZOOM_Social_Icons_Free_Shortcode {
 				$new_instance,
 				array()
 			);
-			update_post_meta( $post_id, '_shortcode_item_wpzoom-icons', serialize( $data_to_save ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+
+			// update_post_meta() unslashes what it gets: without wp_slash() a backslash in the
+			// data would be lost after serialize() counted it, which corrupts the string. It stays
+			// a serialized string because Social Icons Pro reads the same sets.
+			update_post_meta( $post_id, self::META_KEY, wp_slash( serialize( $data_to_save ) ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
 		}
 	}
 

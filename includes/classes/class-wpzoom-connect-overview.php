@@ -307,7 +307,7 @@ class WPZOOM_Connect_Overview {
 
 		// Custom icons (Pro).
 		$custom = self::setting( 'custom-icon-set' );
-		$custom = is_string( $custom ) && '' !== $custom ? maybe_unserialize( $custom ) : $custom;
+		$custom = is_string( $custom ) && '' !== $custom ? @unserialize( $custom, array( 'allowed_classes' => false ) ) : $custom; // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize, WordPress.PHP.NoSilencedErrors.Discouraged -- Pro stores the icons serialized; no classes allowed.
 
 		// Share buttons added to posts automatically.
 		$sharing     = self::config_post( 'wpzoom-sharing' );
