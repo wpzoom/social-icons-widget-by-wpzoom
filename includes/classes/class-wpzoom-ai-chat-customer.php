@@ -13,6 +13,15 @@
  * Adapters: Easy Digital Downloads (+ Software Licensing, Recurring) and
  * WooCommerce (+ Subscriptions). Each returns sections; empty ones are dropped.
  * Only ever called with a valid signature, and only for one email at a time.
+ *
+ * When the AI is the one asking, Yamidoo adds "scope":"account": then only data
+ * linked to the WordPress account with that email is returned (its own
+ * WooCommerce orders, its EDD customer record), never guest orders that only
+ * carry the email, and nothing while EDD still wants the account's email
+ * confirmed. Anyone can register with a guest buyer's address, or change
+ * their account email to it, so the address alone doesn't prove the orders
+ * are theirs. The reply carries "scope":"account" so Yamidoo knows it was
+ * honoured.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -97,15 +106,25 @@ class WPZOOM_AI_Chat_Customer {
 	// -------------------------------------------------------------------------
 
 	public static function handle( WP_REST_Request $request ) {
-		$body  = $request->get_json_params();
-		$email = strtolower( trim( (string) $body['email'] ) );
+		$body    = $request->get_json_params();
+		$email   = strtolower( trim( (string) $body['email'] ) );
+		$account = isset( $body['scope'] ) && 'account' === $body['scope'];
+
+		// Account scope: the WordPress user with this email, once it's trusted.
+		$user = null;
+		if ( $account ) {
+			$user = get_user_by( 'email', $email );
+			if ( ! $user || self::pending_verification( $user->ID ) ) {
+				return rest_ensure_response( array( 'sections' => array(), 'scope' => 'account' ) );
+			}
+		}
 
 		$sections = array();
 		$source   = array();
 		$url      = '';
 
 		if ( function_exists( 'edd_get_customer_by' ) ) {
-			$edd = self::edd_card( $email );
+			$edd = self::edd_card( $email, $user );
 			if ( $edd ) {
 				$sections = array_merge( $sections, $edd['sections'] );
 				$source[] = 'Easy Digital Downloads';
@@ -113,7 +132,7 @@ class WPZOOM_AI_Chat_Customer {
 			}
 		}
 		if ( function_exists( 'wc_get_orders' ) ) {
-			$woo = self::woo_card( $email );
+			$woo = self::woo_card( $email, $user );
 			if ( $woo ) {
 				$sections = array_merge( $sections, $woo['sections'] );
 				$source[] = 'WooCommerce';
@@ -126,10 +145,14 @@ class WPZOOM_AI_Chat_Customer {
 		 * other plugins (memberships, Freemius, CRM…): each is
 		 * array( 'title' => …, 'items' => array( array( 'value' => …, 'label' => …, 'badge' => …, 'tone' => …, 'meta' => …, 'url' => … ) ) ).
 		 *
-		 * @param array  $sections Sections so far.
-		 * @param string $email    The customer email being looked up.
+		 * When $user is set, the AI is asking: add only data that belongs to that
+		 * WordPress account, not everything that carries the email.
+		 *
+		 * @param array        $sections Sections so far.
+		 * @param string       $email    The customer email being looked up.
+		 * @param WP_User|null $user     The account to stay within, or null for the inbox.
 		 */
-		$sections = apply_filters( 'wpzoom_ai_chat_customer_sections', $sections, $email );
+		$sections = apply_filters( 'wpzoom_ai_chat_customer_sections', $sections, $email, $user );
 
 		$card = array( 'sections' => array_values( array_filter( $sections, array( __CLASS__, 'section_has_items' ) ) ) );
 		if ( $source ) {
@@ -138,7 +161,19 @@ class WPZOOM_AI_Chat_Customer {
 		if ( $url ) {
 			$card['url'] = $url;
 		}
+		if ( $account ) {
+			$card['scope'] = 'account';
+		}
 		return rest_ensure_response( $card );
+	}
+
+	/**
+	 * Whether EDD still wants this account's email confirmed. EDD attaches a
+	 * guest buyer's purchases to a new account registered with the same email
+	 * and marks it pending until the link in its email is clicked.
+	 */
+	public static function pending_verification( $user_id ) {
+		return function_exists( 'edd_user_pending_verification' ) && edd_user_pending_verification( (int) $user_id );
 	}
 
 	private static function section_has_items( $s ) {
@@ -187,8 +222,9 @@ class WPZOOM_AI_Chat_Customer {
 	// Easy Digital Downloads
 	// -------------------------------------------------------------------------
 
-	private static function edd_card( $email ) {
-		$customer = edd_get_customer_by( 'email', $email );
+	/** Account scope ($user set): only the customer record linked to that user. */
+	private static function edd_card( $email, $user = null ) {
+		$customer = $user ? edd_get_customer_by( 'user_id', (int) $user->ID ) : edd_get_customer_by( 'email', $email );
 		if ( ! $customer || empty( $customer->id ) ) {
 			return null;
 		}
@@ -367,11 +403,13 @@ class WPZOOM_AI_Chat_Customer {
 	// WooCommerce
 	// -------------------------------------------------------------------------
 
-	private static function woo_card( $email ) {
-		$paged  = wc_get_orders( array( 'customer' => $email, 'limit' => self::MAX_ITEMS, 'orderby' => 'date', 'order' => 'DESC', 'paginate' => true ) );
+	/** Account scope ($owner set): only orders placed by that user, not guest orders with the email. */
+	private static function woo_card( $email, $owner = null ) {
+		$query  = $owner ? array( 'customer_id' => (int) $owner->ID ) : array( 'customer' => $email );
+		$paged  = wc_get_orders( array_merge( $query, array( 'limit' => self::MAX_ITEMS, 'orderby' => 'date', 'order' => 'DESC', 'paginate' => true ) ) );
 		$orders = $paged && isset( $paged->orders ) ? (array) $paged->orders : array();
 		$total_orders = $paged && isset( $paged->total ) ? (int) $paged->total : count( $orders );
-		$user   = get_user_by( 'email', $email );
+		$user   = $owner ? $owner : get_user_by( 'email', $email );
 		if ( empty( $orders ) && ! $user ) {
 			return null;
 		}

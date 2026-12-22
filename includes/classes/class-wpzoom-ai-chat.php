@@ -1033,7 +1033,10 @@ class WPZOOM_AI_Chat {
 			// A borrowed standalone connection signs with the standalone plugin's
 			// own helper, so its secret and its share_customer_data switch stay
 			// the single authority; otherwise the same HMAC with our settings.
-			if ( 'standalone' === $conn['source'] && function_exists( 'yamidoo_identity_signature' ) ) {
+			// Not while EDD still wants the email confirmed (see WPZOOM_AI_Chat_Customer).
+			if ( class_exists( 'WPZOOM_AI_Chat_Customer' ) && WPZOOM_AI_Chat_Customer::pending_verification( $user->ID ) ) {
+				// Unsigned: the widget treats the email as unverified.
+			} elseif ( 'standalone' === $conn['source'] && function_exists( 'yamidoo_identity_signature' ) ) {
 				$sig = (string) yamidoo_identity_signature( $user->user_email );
 				if ( '' !== $sig ) {
 					$data['signature'] = $sig;
